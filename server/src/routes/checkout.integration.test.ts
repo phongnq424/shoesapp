@@ -66,6 +66,17 @@ describe("checkout and order delivery", () => {
     const insert = mocks.transactionExecute.mock.calls.find(([sql]) => String(sql).includes("INSERT INTO bill ("));
     expect(insert?.[1]).toEqual([101, 400000, JSON.stringify({ delivery,
       inventory: [{ id: 7, size: "40", quantity: 2 }] })]);
+    const saved = mocks.transactionExecute.mock.calls.find(([sql]) => String(sql).startsWith("UPDATE bill SET note"));
+    expect(JSON.parse(String(saved?.[1]?.[0])).payment).toEqual({
+      provider: "vietqr-demo", status: "pending", amount: 400000, content: "SHOES 55", account: "0000000000"
+    });
+    expect(await response.json()).toEqual({
+      orderId: 55, total: 400000,
+      payment: expect.objectContaining({
+        status: "pending", amount: 400000, content: "SHOES 55", account: "0000000000",
+        qrImagePath: "/vietqr_demo.png?amount=400000&addInfo=SHOES%2055"
+      })
+    });
     expect(mocks.transactionExecute.mock.calls.some(([sql]) => String(sql).includes("DELETE FROM cart"))).toBe(true);
 
     mocks.execute.mockResolvedValueOnce([[{ id: 55, status: 0, total: 400000, note: JSON.stringify({ delivery }) }]]);
@@ -74,6 +85,20 @@ describe("checkout and order delivery", () => {
     });
     expect(history.status).toBe(200);
     expect((await history.json())[0].delivery).toEqual(delivery);
+  });
+
+  it("stores cash on delivery without a VietQR payment", async () => {
+    const delivery = { name: "Nguyen An", phone: "0912345678", address: "12 Main Street, Hanoi" };
+    const response = await fetch(`${baseUrl}/cart.php`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ arrayDetail: [{ id: 7, quantity: 1, size: "40" }], delivery, method: "cod" }),
+    });
+    expect(response.status).toBe(200);
+    const body = await response.json();
+    expect(body.payment).toEqual({ provider: "cod", status: "unpaid" });
+    const saved = mocks.transactionExecute.mock.calls.find(([sql]) => String(sql).startsWith("UPDATE bill SET note"));
+    expect(JSON.parse(String(saved?.[1]?.[0])).payment).toEqual({ provider: "cod", status: "unpaid" });
   });
 
   it("rejects missing delivery details before writing an order", async () => {
@@ -152,6 +177,27 @@ describe("checkout and order delivery", () => {
     const response = await fetch(`${baseUrl}/product_detail.php?id=7`);
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual([expect.objectContaining({ id: 7, soldOut: true })]);
+  });
+
+  it("records a demo payment without attaching a bank account", async () => {
+    const note = JSON.stringify({
+      delivery: { name: "Nguyen An", phone: "0912345678", address: "12 Main Street, Hanoi" },
+      payment: { provider: "vietqr-demo", status: "pending", amount: 400000, content: "SHOES 55", account: null }
+    });
+    mocks.transactionExecute.mockImplementation(async (sql: string) => String(sql).includes("FROM bill") ?
+      [[{ id: 55, status: 0, note }]] : [{ affectedRows: 1 }]);
+    const response = await fetch(`${baseUrl}/demo_payment.php`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ id_bill: 55 })
+    });
+    expect(response.status).toBe(200);
+    const body = await response.json();
+    expect(body.payment.status).toBe("paid");
+    expect(body.payment.account).toBe("0000000000");
+    expect(body.payment.qrImagePath).toBe("/vietqr_demo.png?amount=400000&addInfo=SHOES%2055");
+    const update = mocks.transactionExecute.mock.calls.find(([sql]) => String(sql).startsWith("UPDATE bill"));
+    expect(JSON.parse(String(update?.[1]?.[0])).payment.status).toBe("paid");
   });
 
   it("rejects increasing bag quantity beyond available stock", async () => {

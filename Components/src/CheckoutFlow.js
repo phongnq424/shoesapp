@@ -7,6 +7,7 @@ import Auth_Config from "../API/Auth_Config";
 import { MyContext } from "./MyContext";
 import { fonts, Text, TextInput } from "./Typography";
 import { ActionButton, AppScreen, formatPrice, PageHeading, palette, ProductPhoto, StateMessage } from "./CommerceUI";
+import Payment from "./Payment";
 
 export default function CheckoutFlow({ items, fromBag = false }) {
   const navigation = useNavigation();
@@ -20,6 +21,9 @@ export default function CheckoutFlow({ items, fromBag = false }) {
   const [error, setError] = useState("");
   const [fieldErrors, setFieldErrors] = useState({});
   const [placed, setPlaced] = useState(false);
+  const [demoPayment, setDemoPayment] = useState(null);
+  const [orderId, setOrderId] = useState(null);
+  const [method, setMethod] = useState("vietqr");
   const lines = items.map((item) => ({
     ...item,
     product: HomeData.find((candidate) => candidate.id === item.id) || item.product || null,
@@ -39,7 +43,12 @@ export default function CheckoutFlow({ items, fromBag = false }) {
       setError("");
       submittingRef.current = true;
       setSubmitting(true);
-      await axios.post(`${Localhost}cart.php`, { arrayDetail: items.map(({ id, size, quantity }) => ({ id, size, quantity })), delivery, fromBag }, Auth_Config(Token));
+      const response = await axios.post(`${Localhost}cart.php`, {
+        arrayDetail: items.map(({ id, size, quantity }) => ({ id, size, quantity })),
+        delivery, fromBag, method
+      }, Auth_Config(Token));
+      setOrderId(response.data?.orderId ?? null);
+      setDemoPayment(response.data?.payment?.provider === "vietqr-demo" ? response.data.payment : null);
       setPlaced(true);
       if (fromBag) {
         auth.setBagData([]);
@@ -57,9 +66,13 @@ export default function CheckoutFlow({ items, fromBag = false }) {
     } finally { submittingRef.current = false; setSubmitting(false); }
   };
 
+  const viewOrders = () => navigation.navigate("MyOrder", { screen: "Order" });
+  if (placed && demoPayment) return <AppScreen><ScrollView contentContainerStyle={styles.content}>
+    <Payment orderId={orderId} payment={demoPayment} onViewOrders={viewOrders} />
+  </ScrollView></AppScreen>;
   if (placed) return <AppScreen><StateMessage icon="checkmark-circle-outline" title="Order placed"
-    description={error || "Your cash on delivery order has been received."}
-    action="View my orders" onAction={() => navigation.navigate("MyOrder", { screen: "Order" })} /></AppScreen>;
+    description="Pay when your order arrives."
+    action="View my orders" onAction={viewOrders} /></AppScreen>;
 
   return <AppScreen>
     <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} style={styles.flex}>
@@ -69,7 +82,7 @@ export default function CheckoutFlow({ items, fromBag = false }) {
           <Ionicons name="arrow-back" size={18} color={palette.mint} />
           <Text style={styles.backText}>{fromBag ? "Back to bag" : "Back to product"}</Text>
         </Pressable>
-        <PageHeading eyebrow="SECURE CHECKOUT" title="Check out" description="Confirm your delivery details and pay when your order arrives." />
+        <PageHeading eyebrow="SECURE CHECKOUT" title="Check out" description="Confirm your delivery details and choose how to pay." />
         {items.length === 0 ? <StateMessage title="Your bag is empty" description="Add a product before checking out." /> : <>
           <Text style={styles.section}>DELIVERY DETAILS</Text>
           <View style={styles.field}><Text style={styles.label}>Recipient name</Text>
@@ -101,10 +114,22 @@ export default function CheckoutFlow({ items, fromBag = false }) {
               {line.product ? <Text style={styles.price}>{formatPrice(Number(line.product.price) * Number(line.quantity))}</Text> : null}
             </View></View>)}
           <View style={styles.totalRow}><Text style={styles.totalLabel}>Estimated total</Text><Text style={styles.total}>{formatPrice(total)}</Text></View>
-          <View style={styles.payment}><Ionicons name="cash-outline" size={22} color={palette.mint} />
-            <View style={styles.paymentCopy}><Text style={styles.paymentTitle}>Cash on delivery</Text>
-              <Text style={styles.hint}>Online payment is coming soon</Text></View>
-            <Ionicons name="checkmark-circle" size={22} color={palette.mint} /></View>
+          <View style={styles.methods}>
+            <Pressable accessibilityRole="radio" accessibilityLabel="QR payment" accessibilityState={{ selected: method === "vietqr" }}
+              onPress={() => setMethod("vietqr")} style={[styles.payment, method === "vietqr" && styles.paymentSelected]}>
+              <Ionicons name="qr-code-outline" size={22} color={palette.mint} />
+              <View style={styles.paymentCopy}><Text style={styles.paymentTitle}>QR payment</Text>
+                <Text style={styles.hint}>Pay with a VietQR code for this total.</Text></View>
+              <Ionicons name={method === "vietqr" ? "checkmark-circle" : "ellipse-outline"} size={22} color={method === "vietqr" ? palette.mint : palette.muted} />
+            </Pressable>
+            <Pressable accessibilityRole="radio" accessibilityLabel="Cash on delivery" accessibilityState={{ selected: method === "cod" }}
+              onPress={() => setMethod("cod")} style={[styles.payment, method === "cod" && styles.paymentSelected]}>
+              <Ionicons name="cash-outline" size={22} color={palette.mint} />
+              <View style={styles.paymentCopy}><Text style={styles.paymentTitle}>Cash on delivery</Text>
+                <Text style={styles.hint}>Pay when your order arrives.</Text></View>
+              <Ionicons name={method === "cod" ? "checkmark-circle" : "ellipse-outline"} size={22} color={method === "cod" ? palette.mint : palette.muted} />
+            </Pressable>
+          </View>
           {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
           <ActionButton title="Place order" onPress={placeOrder} loading={submitting} style={styles.submit} />
         </>}
@@ -136,7 +161,9 @@ const styles = StyleSheet.create({
   totalRow: { alignItems: "center", flexDirection: "row", justifyContent: "space-between", marginHorizontal: 22, paddingVertical: 16 },
   totalLabel: { color: palette.muted, fontSize: 14 },
   total: { color: palette.mint, fontFamily: fonts.bold, fontSize: 20 },
-  payment: { alignItems: "center", backgroundColor: palette.surface, borderRadius: 14, flexDirection: "row", marginHorizontal: 22, padding: 15 },
+  methods: { gap: 10, marginHorizontal: 22 },
+  payment: { alignItems: "center", backgroundColor: palette.surface, borderColor: "transparent", borderRadius: 14, borderWidth: 1, flexDirection: "row", padding: 15 },
+  paymentSelected: { borderColor: palette.mint },
   paymentCopy: { flex: 1, marginLeft: 12 },
   paymentTitle: { color: palette.text, fontFamily: fonts.medium, fontSize: 14 },
   error: { color: "#FFB1B1", fontSize: 13, lineHeight: 18, marginHorizontal: 22, marginTop: 16 },

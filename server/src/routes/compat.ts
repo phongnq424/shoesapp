@@ -1,3 +1,4 @@
+import sharp from "sharp";
 import { Router, type Request } from "express";
 import type { ResultSetHeader, RowDataPacket } from "mysql2";
 import bcrypt from "bcryptjs";
@@ -28,15 +29,81 @@ const deliveryBody = z.object({
   address: z.string().trim().min(5).max(255)
 });
 
-function deliveryFromNote(note: unknown) {
-  if (typeof note !== "string") return null;
+function orderNote(note: unknown): Record<string, unknown> {
+  if (typeof note !== "string") return {};
   try {
-    const parsed = JSON.parse(note) as { delivery?: unknown };
-    const delivery = deliveryBody.safeParse(parsed.delivery);
-    return delivery.success ? delivery.data : null;
+    const parsed: unknown = JSON.parse(note);
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed)
+      ? parsed as Record<string, unknown>
+      : {};
   } catch {
-    return null;
+    return {};
   }
+}
+
+function deliveryFromNote(note: unknown) {
+  const delivery = deliveryBody.safeParse(orderNote(note).delivery);
+  return delivery.success ? delivery.data : null;
+}
+
+const demoVietQrAccount = "0000000000";
+const demoVietQrBank = "970422";
+
+const demoPaymentRecord = z.object({
+  provider: z.literal("vietqr-demo"),
+  status: z.enum(["pending", "paid"]),
+  amount: z.number().nonnegative(),
+  content: z.string().trim().min(1).max(40),
+  account: z.union([z.literal(demoVietQrAccount), z.null()]),
+  paidAt: z.string().optional()
+});
+
+type DemoPayment = z.infer<typeof demoPaymentRecord>;
+
+const codPaymentRecord = z.object({
+  provider: z.literal("cod"),
+  status: z.literal("unpaid")
+});
+
+type CodPayment = z.infer<typeof codPaymentRecord>;
+type OrderPayment = DemoPayment | CodPayment;
+
+function paymentFromNote(note: unknown): DemoPayment | null {
+  const payment = demoPaymentRecord.safeParse(orderNote(note).payment);
+  return payment.success ? payment.data : null;
+}
+
+function orderPaymentFromNote(note: unknown): OrderPayment | null {
+  return paymentFromNote(note) ?? (codPaymentRecord.safeParse(orderNote(note).payment).success
+    ? codPaymentRecord.parse(orderNote(note).payment)
+    : null);
+}
+
+function publicOrderPayment(payment: OrderPayment) {
+  return payment.provider === "cod" ? payment : publicDemoPayment(payment);
+}
+
+function vietQrImagePath(payment: Pick<DemoPayment, "amount" | "content">) {
+  return `/vietqr_demo.png?amount=${Math.round(payment.amount)}&addInfo=${encodeURIComponent(payment.content)}`;
+}
+
+function publicDemoPayment(payment: DemoPayment) {
+  return { ...payment, account: demoVietQrAccount, qrImagePath: vietQrImagePath(payment) };
+}
+
+const vietQrCache = new Map<string, Buffer>();
+
+async function renderDemoVietQr(amount: number, addInfo: string) {
+  const key = `${amount}|${addInfo}`;
+  const cached = vietQrCache.get(key);
+  if (cached) return cached;
+  const url = `https://img.vietqr.io/image/${demoVietQrBank}-${demoVietQrAccount}-print.svg?amount=${amount}&addInfo=${encodeURIComponent(addInfo)}&accountName=${encodeURIComponent("SHOESAPP DEMO")}`;
+  const response = await fetch(url, { signal: AbortSignal.timeout(8000) });
+  if (!response.ok) throw new HttpError(502, "VietQR did not return an image", "VIETQR_UNAVAILABLE");
+  const png = await sharp(Buffer.from(await response.arrayBuffer())).png().toBuffer();
+  if (vietQrCache.size > 40) vietQrCache.clear();
+  vietQrCache.set(key, png);
+  return png;
 }
 
 const userIdBody = z.object({ user_id: positiveId });
@@ -608,9 +675,21 @@ async function assertAvailableStock(
   }
 }
 
+router.get("/vietqr_demo.png", async (request, response) => {
+  const { amount, addInfo } = z.object({
+    amount: z.coerce.number().int().min(0).max(100_000_000),
+    addInfo: z.string().trim().min(1).max(40).regex(/^[\p{L}\p{N} ]+$/u)
+  }).parse(request.query);
+  const png = await renderDemoVietQr(amount, addInfo);
+  response.setHeader("Content-Type", "image/png");
+  response.setHeader("Cache-Control", "public, max-age=86400");
+  response.send(png);
+});
+
 router.post("/cart.php", requireAuth, async (request, response) => {
   const body = z.object({
     token: z.string().optional(),
+    method: z.enum(["vietqr", "cod"]).default("vietqr"),
     fromBag: z.boolean().default(false),
     delivery: deliveryBody,
     arrayDetail: z.array(z.object({
@@ -625,7 +704,7 @@ router.post("/cart.php", requireAuth, async (request, response) => {
     throw new HttpError(503, "Inventory database is not initialized", "MIGRATION_REQUIRED");
   }
 
-  await inTransaction(async (connection) => {
+  const created = await inTransaction(async (connection) => {
     const productIds = [...new Set(body.arrayDetail.map((item) => item.id))];
     const placeholders = productIds.map(() => "?").join(", ");
     const [products] = await connection.execute<(RowDataPacket & { id: number; price: number })[]>(
@@ -676,6 +755,19 @@ router.post("/cart.php", requireAuth, async (request, response) => {
       "INSERT INTO bill (id_customer, total, note) VALUES (?, ?, ?)",
       [userId, total, JSON.stringify({ delivery: body.delivery, inventory })]
     );
+    const payment: OrderPayment = body.method === "cod"
+      ? { provider: "cod", status: "unpaid" }
+      : {
+        provider: "vietqr-demo",
+        status: "pending",
+        amount: total,
+        content: `SHOES ${billResult.insertId}`,
+        account: demoVietQrAccount
+      };
+    await connection.execute(
+      "UPDATE bill SET note = ? WHERE id = ?",
+      [JSON.stringify({ delivery: body.delivery, inventory, payment }), billResult.insertId]
+    );
 
     for (const item of body.arrayDetail) {
       const price = prices.get(item.id);
@@ -690,9 +782,45 @@ router.post("/cart.php", requireAuth, async (request, response) => {
     if (body.fromBag) {
       await connection.execute("DELETE FROM cart WHERE user_id = ? AND checked = 0", [userId]);
     }
+    return { orderId: billResult.insertId, total, payment };
   });
 
-  response.type("text/plain").send("THEM_THANH_CONG");
+  response.json({
+    orderId: created.orderId,
+    total: created.total,
+    payment: publicOrderPayment(created.payment)
+  });
+});
+
+router.post("/demo_payment.php", requireAuth, async (request, response) => {
+  const { id_bill: billId } = z.object({ id_bill: positiveId }).parse(request.body);
+  const userId = authenticatedUserId(request);
+  const payment = await inTransaction(async (connection) => {
+    const [orders] = await connection.execute<RowDataPacket[]>(
+      "SELECT id, status, note FROM bill WHERE id = ? AND id_customer = ? FOR UPDATE",
+      [billId, userId]
+    );
+    if (!orders.length) throw new HttpError(404, "Order not found", "ORDER_NOT_FOUND");
+    if (Number(orders[0]!.status) === 3) {
+      throw new HttpError(409, "A cancelled order cannot be marked paid", "ORDER_CANCELLED");
+    }
+    const note = orderNote(orders[0]!.note);
+    const current = paymentFromNote(orders[0]!.note);
+    if (!current) throw new HttpError(409, "This order has no demo payment", "DEMO_PAYMENT_UNAVAILABLE");
+    if (current.status === "paid") return current;
+    const paid: DemoPayment = {
+      ...current,
+      status: "paid",
+      account: demoVietQrAccount,
+      paidAt: new Date().toISOString()
+    };
+    await connection.execute(
+      "UPDATE bill SET note = ? WHERE id = ?",
+      [JSON.stringify({ ...note, payment: paid }), billId]
+    );
+    return paid;
+  });
+  response.json({ id: billId, payment: publicDemoPayment(payment) });
 });
 
 router.post("/order_history.php", requireAuth, async (request, response) => {
@@ -703,10 +831,14 @@ router.post("/order_history.php", requireAuth, async (request, response) => {
     WHERE b.id_customer = ?
     ORDER BY b.date_order DESC, b.id DESC
   `, [userId]);
-  response.json(orders.map(({ note, ...order }) => ({
-    ...order,
-    delivery: deliveryFromNote(note)
-  })));
+  response.json(orders.map(({ note, ...order }) => {
+    const payment = orderPaymentFromNote(note);
+    return {
+      ...order,
+      delivery: deliveryFromNote(note),
+      payment: payment ? publicOrderPayment(payment) : null
+    };
+  }));
 });
 
 router.get("/order_history_detail.php", requireAuth, async (request, response) => {

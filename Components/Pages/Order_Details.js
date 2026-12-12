@@ -7,13 +7,15 @@ import Auth_Config from "../API/Auth_Config";
 import { MyContext } from "../src/MyContext";
 import { fonts, Text } from "../src/Typography";
 import { AppScreen, formatPrice, PageHeading, palette, ProductPhoto, StateMessage } from "../src/CommerceUI";
-import { orderStatus } from "../src/OrderStatus";
+import { orderStatus, paymentLabel } from "../src/OrderStatus";
+import Payment from "../src/Payment";
 
 export default function Order_Details() {
   const navigation = useNavigation();
   const { id, order: routeOrder } = useRoute().params || {};
   const { Localhost, Token, Orders } = useContext(MyContext);
   const order = routeOrder || Orders.find((candidate) => candidate.id === id);
+  const [payment, setPayment] = useState(order?.payment ?? null);
   const [items, setItems] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -34,7 +36,7 @@ export default function Order_Details() {
       <ScrollView contentContainerStyle={styles.content}>
         <Pressable accessibilityRole="button" onPress={() => navigation.goBack()} style={styles.back}>
           <Ionicons name="arrow-back" size={18} color={palette.mint} /><Text style={styles.backText}>Back to orders</Text></Pressable>
-        <PageHeading eyebrow="ORDER DETAILS" title={`Order #${id}`} description={orderStatus(order?.status)} />
+        <PageHeading eyebrow="ORDER DETAILS" title={`Order #${id}`} description={paymentLabel(payment) || orderStatus(order?.status)} />
         {order?.delivery ? <View style={styles.section}>
           <Text style={styles.sectionTitle}>DELIVER TO</Text>
           <Text style={styles.value}>{order.delivery.name}</Text>
@@ -49,7 +51,9 @@ export default function Order_Details() {
               <Text style={styles.price}>{formatPrice(Number(item.price) * Number(item.quantity))}</Text></View>
           </View>) : <Text style={styles.muted}>No products found for this order.</Text>}
         </View>
-        <View style={styles.totalRow}><Text style={styles.value}>Order total · Cash on delivery</Text>
+        {payment?.status === "pending" ? <View style={styles.payment}><Payment orderId={id} payment={payment}
+          onChange={setPayment} onViewOrders={() => navigation.navigate("Order")} /></View> : null}
+        <View style={styles.totalRow}><Text style={styles.value}>{paymentLabel(payment) || "Order total · Cash on delivery"}</Text>
           <Text style={styles.total}>{formatPrice(order?.total ?? items.reduce((sum, item) => sum + Number(item.price) * Number(item.quantity), 0))}</Text></View>
       </ScrollView>}
   </AppScreen>;
@@ -65,4 +69,5 @@ const styles = StyleSheet.create({
   price: { color: palette.mint, fontFamily: fonts.semiBold, fontSize: 13, marginTop: 4 },
   totalRow: { alignItems: "center", borderTopColor: palette.border, borderTopWidth: 1, flexDirection: "row", justifyContent: "space-between", marginHorizontal: 22, paddingTop: 20 },
   total: { color: palette.mint, fontFamily: fonts.bold, fontSize: 18 },
+  payment: { marginTop: 8 },
 });

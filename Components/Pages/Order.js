@@ -6,7 +6,7 @@ import Get_Orders from "../API/Get_Orders";
 import { MyContext } from "../src/MyContext";
 import { fonts, Text } from "../src/Typography";
 import { AppScreen, formatPrice, PageHeading, palette, StateMessage } from "../src/CommerceUI";
-import { orderStatus } from "../src/OrderStatus";
+import { orderStatus, paymentLabel } from "../src/OrderStatus";
 
 export default function Order() {
   const navigation = useNavigation();
@@ -31,13 +31,13 @@ export default function Order() {
         ListHeaderComponent={<><PageHeading eyebrow="YOUR PURCHASES" title="My orders" description="Follow each order from checkout to delivery." />
           {error ? <Text style={styles.error}>{error}</Text> : null}</>}
         renderItem={({ item }) => <Pressable accessibilityRole="button"
-          accessibilityLabel={`Order ${item.id}, ${orderStatus(item.status)}, ${formatPrice(item.total)}`}
+          accessibilityLabel={`Order ${item.id}, ${paymentLabel(item.payment) || orderStatus(item.status)}, ${formatPrice(item.total)}`}
           onPress={() => navigation.navigate("Order Detail", { id: item.id, order: item })}
           style={({ pressed }) => [styles.row, pressed && styles.pressed]}>
           <View style={styles.icon}><Ionicons name="cube-outline" size={24} color={palette.mint} /></View>
           <View style={styles.copy}><Text style={styles.number}>Order #{item.id}</Text>
             <Text style={styles.date}>{String(item.date_order || "").slice(0, 10)}</Text>
-            <Text style={styles.status}>{orderStatus(item.status)}</Text></View>
+            <Text style={styles.status}>{paymentLabel(item.payment) || orderStatus(item.status)}</Text></View>
           <View style={styles.right}><Text style={styles.total}>{formatPrice(item.total)}</Text>
             <Ionicons name="chevron-forward" size={18} color={palette.muted} /></View>
         </Pressable>} />}

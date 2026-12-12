@@ -1,3 +1,9 @@
+export function paymentLabel(payment) {
+  if (!payment) return null;
+  if (payment.provider === "cod") return "Cash on delivery";
+  return payment.status === "paid" ? "Demo payment received" : "Awaiting demo payment";
+}
+
 export function orderStatus(status) {
   switch (Number(status)) {
     case 0: return "Order received";
