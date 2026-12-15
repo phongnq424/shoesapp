@@ -1,12 +1,16 @@
 import { app } from "./app.js";
 import { config } from "./config.js";
 import { db } from "./db.js";
+import { warmImageSearchIndex } from "./image-search.js";
 
 async function start(): Promise<void> {
   await db.query("SELECT 1");
 
   const server = app.listen(config.port, config.host, () => {
     console.log(`ShoesApp API listening on http://${config.host}:${config.port}`);
+    void warmImageSearchIndex().catch((error) => {
+      console.warn("Image search index is not ready:", error);
+    });
   });
 
   async function shutdown(signal: string): Promise<void> {

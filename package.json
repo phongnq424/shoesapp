@@ -13,7 +13,10 @@
     "server:dev": "npm run dev --workspace server",
     "server:build": "npm run build --workspace server",
     "server:test": "npm test --workspace server",
-    "db:setup": "npm run db:setup --workspace server"
+    "db:setup": "npm run db:setup --workspace server",
+    "image:model": "python server/scripts/download-image-model.py",
+    "image:smoke": "node server/scripts/smoke-image-search.mjs",
+    "image:evaluate": "node server/scripts/evaluate-image-search.mjs"
   },
   "dependencies": {
     "@expo-google-fonts/inter": "^0.4.2",

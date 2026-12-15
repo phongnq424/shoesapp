@@ -24,9 +24,10 @@ async function getProviderToken(provider) {
       webClientId: googleWebClientId,
       ...(Platform.OS === "ios" ? { iosClientId: googleIosClientId } : {}),
     });
-    await GoogleOneTapSignIn.checkPlayServices();
+    if (Platform.OS === "android") await GoogleOneTapSignIn.checkPlayServices();
     const result = await GoogleOneTapSignIn.presentExplicitSignIn();
     if (result.type === "cancelled") {
+      if (Platform.OS === "ios") return null;
       throw new Error("Google did not complete sign-in. If you selected an account, check that the Web client ID and Android OAuth client are in the same Google Cloud project, and that this APK's SHA-1 is registered.");
     }
     if (!isSuccessResponse(result)) {
@@ -94,13 +95,15 @@ export default function SocialAuthOptions({ mode = "login" }) {
         throw new Error("The server returned an invalid account response.");
       }
     } catch (error) {
-      if (provider === "facebook" && (error?.code === "12501" || error?.code === "SIGN_IN_CANCELLED")) return;
+      if ((provider === "facebook" || Platform.OS === "ios") &&
+        (error?.code === "12501" || error?.code === "SIGN_IN_CANCELLED")) return;
       const code = error.response?.data?.code;
       const message = code === "ACCOUNT_LINK_REQUIRED"
         ? "Sign in to your existing account, then link this provider in your profile."
-        : error?.code === "DEVELOPER_ERROR"
+        : Platform.OS === "android" && error?.code === "DEVELOPER_ERROR"
           ? "Google rejected this app's OAuth configuration. Check the Android package name, this APK's SHA-1, and that the Web and Android clients belong to the same Google Cloud project."
-        : provider === "google" && (error?.code === "SIGN_IN_CANCELLED" || error?.code === "12501")
+        : provider === "google" && Platform.OS === "android" &&
+          (error?.code === "SIGN_IN_CANCELLED" || error?.code === "12501")
           ? "Google did not finish sign-in. If you selected an account, verify the installed APK's SHA-1 and that the Android and Web OAuth clients are in the same Google Cloud project."
         : code === "SOCIAL_EMAIL_REQUIRED"
           ? "Facebook did not share your email. Allow email access in Facebook and try again."

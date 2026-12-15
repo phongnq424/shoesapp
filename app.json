@@ -36,7 +36,7 @@
       [
         "expo-image-picker",
         {
-          "photosPermission": "Allow ShoesApp to select a photo for your account avatar.",
+          "photosPermission": "Allow ShoesApp to select photos for your profile and shoe search.",
           "cameraPermission": false,
           "microphonePermission": false
         }

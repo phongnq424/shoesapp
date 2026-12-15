@@ -9,6 +9,7 @@ import compatRoutes from "./routes/compat.js";
 import avatarRoutes from "./routes/avatar.js";
 import adminRoutes from "./routes/admin.js";
 import socialRoutes from "./routes/social.js";
+import imageSearchRoutes from "./routes/image-search.js";
 
 export const app = express();
 
@@ -24,6 +25,12 @@ app.use(helmet({
 app.use(cors({ origin: config.corsOrigins }));
 app.use(["/avatar", "/API/avatar"], express.json({ limit: "7mb" }));
 app.use("/admin/api/products", express.json({ limit: "7mb" }));
+app.use(["/search-by-image.php", "/API/search-by-image.php"], rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 20,
+  standardHeaders: "draft-8",
+  legacyHeaders: false
+}), express.json({ limit: "6mb" }));
 app.use(express.json({ limit: "100kb" }));
 app.use(express.urlencoded({ extended: false, limit: "100kb" }));
 
@@ -100,6 +107,8 @@ app.use(avatarRoutes);
 app.use("/API", avatarRoutes);
 app.use(socialRoutes);
 app.use("/API", socialRoutes);
+app.use(imageSearchRoutes);
+app.use("/API", imageSearchRoutes);
 app.use(compatRoutes);
 app.use("/API", compatRoutes);
 app.use(notFound);

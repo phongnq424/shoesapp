@@ -30,6 +30,9 @@ On Windows PowerShell, use `npm.cmd` if `npm` is blocked by the PowerShell scrip
 | `npm start` | Start Expo for Expo Go |
 | `npm run server:build` | Type-check and compile the API |
 | `npm run server:test` | Run API tests |
+| `npm run image:model` | Download the local photo search model once |
+| `npm run image:smoke` | Try photo search against a catalog image with the API running |
+| `npm run image:evaluate` | Check catalog photo retrieval accuracy with the API running |
 
 ## Data and project layout
 
@@ -42,3 +45,5 @@ On Windows PowerShell, use `npm.cmd` if `npm` is blocked by the PowerShell scrip
 - `legacy/`: archived PHP source and the old individual SQL files. Nothing at runtime reads this directory.
 
 Native Google and Facebook login require provider credentials and a development build; see [social login setup](docs/social-login.md). Online payment is not connected. See [server/README.md](server/README.md) for API and storage details.
+
+Photo search works with a free local image model after `npm run image:model`. A server-side Groq key can optionally improve color and style matching. See [photo search setup](docs/image-search.md).

@@ -26,6 +26,8 @@ const envSchema = z.object({
   PRODUCT_UPLOAD_DIRECTORY: z.string().default("uploads/products"),
   GOOGLE_CLIENT_IDS: z.string().optional(),
   GOOGLE_OAUTH_WEB_CLIENT_ID: z.string().optional(),
+  GROQ_API_KEY: z.string().optional(),
+  GROQ_VISION_MODEL: z.string().default("qwen/qwen3.8-27b"),
   FACEBOOK_APP_ID: z.string().optional(),
   FACEBOOK_APP_SECRET: z.string().optional()
 });
@@ -70,6 +72,8 @@ export const config = {
     ...(env.GOOGLE_CLIENT_IDS?.split(",") ?? []),
     env.GOOGLE_OAUTH_WEB_CLIENT_ID ?? ""
   ].map((id) => id.trim()).filter(Boolean))],
+  groqApiKey: env.GROQ_API_KEY?.trim() ?? "",
+  groqVisionModel: env.GROQ_VISION_MODEL,
   facebookAppId: env.FACEBOOK_APP_ID?.trim() ?? "",
   facebookAppSecret: env.FACEBOOK_APP_SECRET?.trim() ?? "",
   adminJwtSecret: createHmac("sha256", env.JWT_SECRET)

@@ -21,7 +21,11 @@ Web client ID có thể hiện trong app; **không** đưa Client Secret vào bi
 
 ## Google trên iOS
 
-Tạo thêm OAuth client loại **iOS** trong cùng Google project với bundle ID `com.shoesapp.mobile`. Đặt Client ID vào `EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID`; Expo config plugin sẽ đăng ký URL scheme iOS từ ID này. Build lại iOS app trên macOS hoặc EAS Build. iPhone vẫn phải truy cập được API qua `EXPO_PUBLIC_API_URL`; khi phát hành cần API HTTPS ổn định. Xem [hướng dẫn Expo](https://docs.expo.dev/guides/google-authentication/) và [cấu hình SDK](https://react-native-nitro-google-sign-in.github.io/docs/setup/expo/).
+1. Trong **Google Cloud Console → Google Auth Platform → Clients**, tạo OAuth client loại **iOS** ở cùng project với Web client đang dùng. Nhập bundle ID `com.shoesapp.mobile`.
+2. Đặt iOS Client ID (dạng `....apps.googleusercontent.com`) vào `EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID` trong `.env`. Giữ `EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID` và `GOOGLE_OAUTH_WEB_CLIENT_ID` bằng cùng Web client ID hiện tại; server vẫn xác minh token theo Web client ID. Expo config plugin tự đăng ký URL scheme từ iOS Client ID. Nếu build bằng EAS, bảo đảm biến này có mặt trong môi trường build.
+3. Prebuild và build lại iOS app trên macOS hoặc EAS Build, rồi cài bản mới lên iPhone; Metro reload không thể thêm URL scheme native. iPhone phải truy cập được API qua `EXPO_PUBLIC_API_URL`. Khi phát hành cần API HTTPS ổn định.
+
+Xem [hướng dẫn Expo](https://docs.expo.dev/guides/google-authentication/) và [cấu hình SDK](https://react-native-nitro-google-sign-in.github.io/docs/setup/expo/). SDK native này không chạy trong Expo Go.
 
 Nếu tài khoản ShoesApp đã tồn tại với cùng email, hãy đăng nhập bằng cách cũ rồi vào **My profile → Link another sign-in method** để liên kết Google. API không tự gộp hai tài khoản theo email.
 
